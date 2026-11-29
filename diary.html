@@ -151,6 +151,12 @@ dialog .cap{padding:10px 14px;display:flex;gap:10px;align-items:center;font-weig
 .pick button small{display:block;color:var(--muted);font-size:12px}
 .pick button.custom{border-style:dashed;color:var(--accent);font-weight:600}
 .addpanel .acts{margin-top:8px}
+/* видео и YouTube: в карточке каталога — строка медиа; на «Тренировке» — кнопки под заметкой */
+.cat-row .f-media{grid-column:1/7;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.f-media .f-yt{flex:1 1 220px;min-width:0;max-width:420px}
+.medialinks{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+#vidplayer{display:block;width:100%;max-height:72vh;background:#000}
 </style>
 
 <div class="wrap">
@@ -203,6 +209,10 @@ dialog .cap{padding:10px 14px;display:flex;gap:10px;align-items:center;font-weig
   <div class="dots" id="photodots"></div>
 </dialog>
 <input type="file" id="filepick" accept="image/*" multiple hidden>
+<input type="file" id="vidpick" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden>
+<dialog id="video"><div class="cap"><span id="vidcap"></span><button class="btn" id="vidclose">Закрыть</button></div>
+  <video id="vidplayer" controls playsinline preload="metadata"></video>
+</dialog>
 
 <script>
 const DAYS=[["mon","Пн"],["tue","Вт"],["wed","Ср"],["thu","Чт"],["fri","Пт"],["sat","Сб"],["sun","Вс"]];
@@ -357,6 +367,7 @@ function renderToday(){
     meta.append(parts.join(" · "));
     if(last){meta.append(el("br"),"прошлый раз: ",el("b",{text:ex.mode==="check"?"выполнено":fmtEn(last)})," ("+fmt(last.date)+")")}
     if(ex.note){meta.append(el("br"),ex.note)}
+    const ml=mediaLinks(ex);if(ml){meta.append(el("br"),ml)}
     let tech=null;
     if(ex.technique){tech=el("details",{class:"tech",open:openTech.has("t:"+ex.id)},el("summary",{text:"Техника выполнения"}),el("div",{class:"techtxt",text:ex.technique}));tech.addEventListener("toggle",()=>{tech.open?openTech.add("t:"+ex.id):openTech.delete("t:"+ex.id)})}
     if(extra&&canWrite){
@@ -577,7 +588,7 @@ function renderCatalog(){
       const sumMark=el("span",{class:"empty-mark",text:ex.technique?"":" — пусто"});
       const det=el("details",{class:"tech",open:openTech.has("c:"+ex.id)},el("summary",{},"Техника выполнения",sumMark),ta);
       det.addEventListener("toggle",()=>{det.open?openTech.add("c:"+ex.id):openTech.delete("c:"+ex.id)});
-      wrap.append(el("div",{class:"cat-row","data-id":ex.id},inp("f-name","name","Название"),daySel,inp("f-block","block","Блок"),inp("f-target","target","Целевая дозировка"),inp("f-note","note","Примечание"),det,strip,acts));
+      wrap.append(el("div",{class:"cat-row","data-id":ex.id},inp("f-name","name","Название"),daySel,inp("f-block","block","Блок"),inp("f-target","target","Целевая дозировка"),inp("f-note","note","Примечание"),det,strip,mediaEditor(ex),acts));
     });
     box.append(wrap);
   }
@@ -619,6 +630,55 @@ $("filepick").addEventListener("change",async e=>{
   }
   setStatus(ok+" фото добавлено"+(files.length>room?" — больше "+MAXPH+" на упражнение не помещается":""));
 });
+/* ---------- видео и YouTube ----------
+   exercises/{id}.video — id ассета (mp4/webm, до 20 МБ; сервится как /_blob/<id>); youtube — https-ссылка на YouTube.
+   Встроить YouTube в страницу нельзя (ограничение просмотрщика) — ссылка открывается в новой вкладке. */
+const YTHOSTS=["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtu.be","www.youtube-nocookie.com"];
+function ytNorm(v){v=String(v||"").trim();if(!v)return "";if(!/^[a-z]+:\/\//i.test(v))v="https://"+v;
+  try{const u=new URL(v);if(!/^https?:$/.test(u.protocol)||!YTHOSTS.includes(u.hostname.toLowerCase()))return null;u.protocol="https:";return u.href}catch(e){return null}}
+function ytOf(ex){const u=typeof ex?.youtube==="string"?ex.youtube:"";return u.startsWith("https://")&&ytNorm(u)?u:""}
+function videoOf(ex){return typeof ex?.video==="string"&&/^[0-9a-f]{32}$/.test(ex.video)?ex.video:""}
+function mediaLinks(ex){const v=videoOf(ex),y=ytOf(ex);if(!v&&!y)return null;
+  return el("span",{class:"medialinks"},
+    v?el("button",{class:"btn",type:"button",title:"Видео упражнения","aria-label":"Видео: "+ex.name,onclick:()=>openVideo(ex)},"▶ Видео"):null,
+    y?el("a",{class:"btn",href:y,target:"_blank",rel:"noopener noreferrer",title:"Открыть на YouTube (в новой вкладке)","aria-label":"YouTube: "+ex.name},"YouTube ↗"):null)}
+function mediaEditor(ex){
+  const box=el("div",{class:"f-media",role:"group","aria-label":"Видео: "+ex.name});
+  const yt=el("input",{class:"f-yt",type:"url",inputmode:"url",value:ex.youtube||"",placeholder:"Ссылка на YouTube","aria-label":"Ссылка на YouTube: "+ex.name});
+  yt.disabled=!canWrite;
+  yt.addEventListener("change",()=>{const v=ytNorm(yt.value);
+    if(v===null){setStatus("Это не ссылка на YouTube. Нужна вида https://youtu.be/… или https://www.youtube.com/watch?v=…");yt.value=ex.youtube||"";return}
+    yt.value=v;if(v!==(ex.youtube||""))updEx(ex.id,{youtube:v});renderCatalog()});
+  box.append(yt);
+  const y=ytOf(ex);if(y)box.append(el("a",{class:"btn",href:y,target:"_blank",rel:"noopener noreferrer",title:"Проверить ссылку"},"YouTube ↗"));
+  const v=videoOf(ex);
+  if(v){box.append(el("button",{class:"btn",type:"button",onclick:()=>openVideo(ex)},"▶ Видео"));
+    if(canWrite&&assets)box.append(el("button",{class:"btn",type:"button",title:"Загрузить другое видео вместо этого",onclick:()=>pickVideo(ex)},"Заменить видео"));
+    if(canWrite)box.append(el("button",{class:"btn danger",type:"button",onclick:e=>{const b=e.currentTarget;
+      if(b.dataset.armed){updEx(ex.id,{video:null});renderCatalog();return}
+      b.dataset.armed="1";b.textContent="Убрать видео?";setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent="Убрать видео"}},4000)}},"Убрать видео"))}
+  else if(canWrite&&assets)box.append(el("button",{class:"btn",type:"button",title:"MP4, WebM или MOV с телефона, до 20 МБ",onclick:()=>pickVideo(ex)},"+ видео"));
+  return box}
+let videoFor=null;
+function pickVideo(ex){videoFor=ex.id;$("vidpick").value="";$("vidpick").click()}
+const VIDMAX=20*1024*1024;
+$("vidpick").addEventListener("change",async e=>{
+  const f=e.target.files?.[0];const ex=exercises.find(x=>x.id===videoFor);if(!f||!ex||!assets)return;
+  if(f.size>VIDMAX){setStatus("Видео "+(f.size/1048576).toFixed(1)+" МБ — больше 20 МБ. Обрежь или сожми (на iPhone: «Править» → обрезать; или снять в 720p).");return}
+  /* хранилище принимает только mp4 и webm; .mov с iPhone — тот же контейнер, сохраняем как mp4 */
+  const ext=(f.name.split(".").pop()||"").toLowerCase();
+  const type=f.type==="video/webm"||ext==="webm"?"video/webm":"video/mp4";
+  setStatus("Загружаю видео ("+(f.size/1048576).toFixed(1)+" МБ)…");
+  try{const r=await assets.upload(f,{type});updEx(ex.id,{video:r.id});render();setStatus("Видео добавлено к «"+ex.name+"»")}
+  catch(err){setStatus(err?.code==="too_large"?"Видео больше 20 МБ.":err?.code==="unsupported_type"?"Формат не поддерживается — нужен MP4 или WebM.":err?.code==="quota_or_state"?"Хранилище заполнено.":"Видео не загрузилось ("+(err?.code||"ошибка")+").")}
+});
+function openVideo(ex){const v=videoOf(ex);if(!v)return;$("vidcap").textContent=ex.name;const p=$("vidplayer");
+  p.onerror=()=>setStatus("Видео не воспроизводится в этом браузере (возможно, формат HEVC с iPhone — открой в Safari или загрузи в H.264).");
+  p.src=blobURL(v);$("video").showModal();p.play?.().catch(()=>{})}
+function closeVideo(){const p=$("vidplayer");p.pause();p.removeAttribute("src");p.load()}
+$("vidclose").addEventListener("click",()=>$("video").close());
+$("video").addEventListener("click",e=>{if(e.target===$("video"))$("video").close()});
+$("video").addEventListener("close",closeVideo);
 /* карусель */
 const car={ids:[],i:0,name:""};
 function openCarousel(ex,i=0){const ids=photosOf(ex);if(!ids.length)return;car.ids=ids;car.name=ex.name;$("photocap").textContent=ex.name;showCar(i);if(!$("photo").open)$("photo").showModal()}

@@ -22,7 +22,7 @@
 4. Записать новый `version` в `.published-version`, коммит.
 
 ## Схема базы (не ломать совместимость)
-- `exercises/{id}`: `days[]` (mon..sun), `order`, `name`, `block`, `target`, `note`, `active`, `photo` (первое фото), `photos[]` (до 3 asset-id; сервятся как `/_blob/<id>`), `technique`, `mode` (`"check"` — только кнопка «Выполнено», без подходов).
+- `exercises/{id}`: `days[]` (mon..sun), `order`, `name`, `block`, `target`, `note`, `active`, `photo` (первое фото), `photos[]` (до 3 asset-id; сервятся как `/_blob/<id>`), `technique`, `mode` (`"check"` — только кнопка «Выполнено», без подходов), `video` (asset-id одного видео, mp4/webm ≤20 МБ, `/_blob/<id>`; `null` — нет), `youtube` (https-ссылка на youtube.com/youtu.be; встраивать нельзя — открывается в новой вкладке).
 - `log/{ДД-ММ-ГГГГ}`: `date` (ДД.ММ.ГГГГ), `entries{ id:{sets,reps,perSet?} }`, `updatedAt`.
   - одинаковые подходы: `{sets,reps}`; разные: `{sets,reps(среднее),perSet:[…]}`; `mode:"check"` пишется как `{sets:1,reps:1}`; у упражнений на время `reps` — отметка, не повторы.
   - в логе бывают выключенные (`active:false`) и внеплановые упражнения — это нормально.
