@@ -672,10 +672,18 @@ $("vidpick").addEventListener("change",async e=>{
   try{const r=await assets.upload(f,{type});updEx(ex.id,{video:r.id});render();setStatus("Видео добавлено к «"+ex.name+"»")}
   catch(err){setStatus(err?.code==="too_large"?"Видео больше 20 МБ.":err?.code==="unsupported_type"?"Формат не поддерживается — нужен MP4 или WebM.":err?.code==="quota_or_state"?"Хранилище заполнено.":"Видео не загрузилось ("+(err?.code||"ошибка")+").")}
 });
-function openVideo(ex){const v=videoOf(ex);if(!v)return;$("vidcap").textContent=ex.name;const p=$("vidplayer");
-  p.onerror=()=>setStatus("Видео не воспроизводится в этом браузере (возможно, формат HEVC с iPhone — открой в Safari или загрузи в H.264).");
-  p.src=blobURL(v);$("video").showModal();p.play?.().catch(()=>{})}
-function closeVideo(){const p=$("vidplayer");p.pause();p.removeAttribute("src");p.load()}
+/* видео играется из памяти (blob:): хранилище может не отдавать файл по частям (Range), без этого Safari/WebKit
+   показывает только первый кадр. Не вышло скачать или blob: запрещён — прямая ссылка. Звук без жеста не стартует —
+   тогда запуск без звука, звук включается в плеере. */
+let vidURL=null,vidSeq=0;
+function startPlay(p){p.play?.().catch(()=>{p.muted=true;p.play?.().catch(()=>{})})}
+async function openVideo(ex){const v=videoOf(ex);if(!v)return;$("vidcap").textContent=ex.name;const p=$("vidplayer");const seq=++vidSeq;
+  p.muted=false;p.onerror=null;$("video").showModal();setStatus("Загружаю видео…");
+  const direct=()=>{if(seq!==vidSeq)return;p.onerror=()=>setStatus("Видео не воспроизводится в этом браузере.");p.src=blobURL(v);startPlay(p)};
+  try{const r=await fetch(blobURL(v));if(!r.ok)throw new Error(r.status);const b=await r.blob();if(seq!==vidSeq||!$("video").open)return;
+    vidURL=URL.createObjectURL(b.type?b:new Blob([b],{type:"video/mp4"}));p.onerror=()=>{p.onerror=null;direct()};p.src=vidURL;startPlay(p);setStatus("")}
+  catch(e){direct();setStatus("")}}
+function closeVideo(){vidSeq++;const p=$("vidplayer");p.pause();p.onerror=null;p.removeAttribute("src");p.load();if(vidURL){URL.revokeObjectURL(vidURL);vidURL=null}}
 $("vidclose").addEventListener("click",()=>$("video").close());
 $("video").addEventListener("click",e=>{if(e.target===$("video"))$("video").close()});
 $("video").addEventListener("close",closeVideo);
