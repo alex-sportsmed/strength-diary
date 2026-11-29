@@ -172,7 +172,7 @@ dialog .cap{padding:10px 14px;display:flex;gap:10px;align-items:center;font-weig
     <div class="chips" id="daychips"></div>
   </div>
   <div class="note daynote" id="daynote" hidden></div>
-  <p class="hint">Справа в каждой строке: <b>подходы × повторы в одном подходе</b>. Если в подходах разное число повторов — кнопка <b>≠</b>: своё поле на каждый подход, пустой подход не считается. Для удержаний вместо повторов пиши секунды, для pogo — число контактов. Серым показано значение прошлого раза. Кнопка <b>«+ Упражнение вне плана»</b> под списком — разово добавить на эту дату упражнение из каталога или своё.</p>
+  <p class="hint">Справа в каждой строке: <b>подходы × повторы в одном подходе</b>. Если в подходах разное число повторов — кнопка <b>≠</b>: своё поле на каждый подход, пустой подход не считается. Для удержаний вместо повторов пиши секунды, для pogo — число контактов. Серым показано значение прошлого раза. Кнопка <b>«+ Упражнение вне плана»</b> под списком — разово добавить на эту дату упражнение из каталога; своё новое сразу попадает в каталог.</p>
   <div class="note" id="pausenote" hidden></div>
   <div class="list" id="todaylist"><div class="empty">Загружаю упражнения…</div></div>
   <div id="addbox"></div>
@@ -375,11 +375,10 @@ function renderToday(){
   if(xs.length){list.append(el("div",{class:"extrahd",text:"Вне плана на "+fmt(curDate)}));xs.forEach((ex,i)=>addRow(ex,items.length+i,true))}
   renderAddBox(new Set([...planned,...xs.map(x=>x.id)]));
 }
-/* вне плана: упражнения, добавленные на конкретную дату разово. Из каталога — запись в log по id, как обычно;
-   не из библиотеки — id adhoc-<хэш названия>, название хранится в самой записи (entries[id].name).
-   Пока записи нет, добавленное живёт только в памяти страницы (в базу ничего не пишется). */
+/* вне плана: упражнения, добавленные на конкретную дату разово — всегда из каталога, запись в log по id.
+   Своё новое упражнение сначала создаётся в каталоге (createExtra). Старые записи adhoc-<хэш> (entries[id].name)
+   только читаются для совместимости, новые не создаются. Пока записи нет, выбор дня живёт в памяти страницы. */
 const extras={},adhocNames={};let addOpen=false,addQ="";
-function adhocId(name){let h=5381;for(const c of normQ(name))h=((h*33)^c.charCodeAt(0))>>>0;return "adhoc-"+h.toString(36)}
 function extraList(date,planned){
   const en=logs[date]?.entries||{},out=[];const seen=new Set();
   const add=id=>{if(planned.has(id)||seen.has(id))return;seen.add(id);
@@ -391,6 +390,12 @@ function addExtra(id,name){
   addOpen=false;addQ="";renderToday();
   const row=document.querySelector('.row[data-id="'+CSS.escape(id)+'"]');
   if(row){row.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});row.querySelector("input,.donebtn")?.focus({preventScroll:true})}}
+/* новое упражнение из «вне плана» — сразу карточка каталога без дня; на дату ссылается по id, как любое каталожное */
+function createExtra(name){
+  const ref=db.collection("exercises").doc();const last=exercises.filter(e=>!daysOf(e).length).reduce((m,e)=>Math.max(m,e.order??0),0);
+  const body={days:[],order:last+1,name,block:"",target:"",note:"",photo:null,photos:[],active:true};
+  exercises.push({id:ref.id,...body});addExtra(ref.id);
+  ref.set(body).then(()=>setStatus("«"+name+"» добавлено в каталог (без дня)")).catch(handleWriteErr)}
 function removeExtra(ex){
   extras[curDate]=(extras[curDate]||[]).filter(x=>x!==ex.id);
   if(logs[curDate]?.entries?.[ex.id])putEntry(ex.id,null);else renderToday()}
@@ -405,7 +410,7 @@ function renderAddBox(shown){
     const cand=exercises.filter(e=>!shown.has(e.id)&&words.every(w=>normQ([e.name,e.block,e.target].join(" ")).includes(w)))
       .sort((a,b)=>(a.active===false)-(b.active===false)||String(a.name).localeCompare(String(b.name),"ru"));
     for(const e of cand.slice(0,40))pick.append(el("button",{type:"button",onclick:()=>addExtra(e.id)},e.name,el("small",{text:[e.block,daysLabel(daysOf(e)),e.active===false?"выключено":""].filter(Boolean).join(" · ")})));
-    if(t&&!exercises.some(e=>normQ(e.name)===normQ(t)))pick.append(el("button",{type:"button",class:"custom",onclick:()=>addExtra(adhocId(t),t)},"＋ «"+t+"» — не из библиотеки",el("small",{text:"запишется только в журнал этой даты, в каталог не попадёт"})));
+    if(t&&!exercises.some(e=>normQ(e.name)===normQ(t)))pick.append(el("button",{type:"button",class:"custom",onclick:()=>createExtra(t)},"＋ «"+t+"» — новое упражнение в каталог",el("small",{text:"появится в каталоге в группе «Без дня»; название, цель, техника правятся там и совпадают везде"})));
     if(!pick.children.length)pick.append(el("div",{class:"empty",text:"Весь каталог уже в списке. Впиши название своего упражнения."}))};
   q.addEventListener("input",fill);
   q.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();pick.querySelector("button")?.click()}else if(e.key==="Escape"){addOpen=false;addQ="";renderToday()}});
