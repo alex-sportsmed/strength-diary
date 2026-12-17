@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Силовой дневник</title>
+<meta name="claude:search" content="Силовой дневник: журнал тренировок, где по дням недели записываются подходы, повторы и дополнительный вес в отдельных подходах. Есть каталог упражнений с фото и описанием техники и вкладка прогресса с графиками по неделям. Светлая и тёмная темы. Похож на трекер тренировок или тренировочный лог.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -249,10 +250,15 @@ function groups(){const m=new Map();for(const e of exercises){if(e.active===fals
    {sets, reps, perSet:[…]} — разные: perSet главный, sets = его длина, reps = округлённое среднее для старых читателей */
 function perOf(en){return Array.isArray(en?.perSet)&&en.perSet.length?en.perSet.map(Number):null}
 function vol(en){const p=perOf(en);return p?p.reduce((a,b)=>a+(Number.isFinite(b)?b:0),0):(Number(en?.sets)||0)*(Number(en?.reps)||0)}
-function fmtEn(en){const p=perOf(en);return p?p.join(" / "):en.sets+"×"+en.reps}
-function packPer(arr){const v=arr.filter(x=>x!==""&&x!=null).map(Number).filter(n=>Number.isFinite(n)&&n>=0);if(!v.length)return null;
+function kgOf(en){return Array.isArray(en?.perKg)&&en.perKg.length?en.perKg.map(x=>Number(x)||0):null}
+function kgTxt(k){return k>0?"+"+String(k).replace(".",",")+" кг":""}
+function fmtEn(en){const p=perOf(en),kg=kgOf(en);return p?p.map((r,i)=>r+(kg&&kg[i]>0?" "+kgTxt(kg[i]):"")).join(" / "):en.sets+"×"+en.reps}
+/* perKg:[…] — необязательный вес по подходам (кг, 0 — без веса), параллелен perSet; пишется только если хоть в одном подходе вес > 0 */
+function packPer(arr,kg){const rows=[];arr.forEach((x,i)=>{if(x===""||x==null)return;const n=Number(x);if(!Number.isFinite(n)||n<0)return;const k=Number(String(kg?.[i]??"").replace(",","."));rows.push([n,Number.isFinite(k)&&k>0?k:0])});
+  if(!rows.length)return null;const v=rows.map(r=>r[0]),w=rows.map(r=>r[1]),avg=Math.round(v.reduce((a,b)=>a+b,0)/v.length);
+  if(w.some(k=>k>0))return {sets:v.length,reps:avg,perSet:v,perKg:w};
   if(v.every(x=>x===v[0]))return {sets:v.length,reps:v[0]};
-  return {sets:v.length,reps:Math.round(v.reduce((a,b)=>a+b,0)/v.length),perSet:v}}
+  return {sets:v.length,reps:avg,perSet:v}}
 
 /* ---------- tabs ---------- */
 for(const t of ["today","progress","catalog"]){
@@ -306,7 +312,7 @@ function renderToday(){
   const planned=new Set([...exOfDay(real),...items].map(e=>e.id));
   const addRow=(ex,i,extra)=>{
     const en=entries[ex.id];const last=lastEntry(ex.id,curDate);
-    const key=curDate+"|"+ex.id;const enPer=perOf(en);
+    const key=curDate+"|"+ex.id;const enPer=perOf(en);const wt=ex.weighted===true;
     const perMode=!!enPer||perOpen.has(key);
     let entryBox,perBox=null;
     if(ex.mode==="check"){
@@ -321,7 +327,7 @@ function renderToday(){
       const onCh=redraw=>{const s=sets.value===""?null:Number(sets.value),r=reps.value===""?null:Number(reps.value);if(s==null&&r==null){putEntry(ex.id,null,redraw)}else if(s!=null&&r!=null){putEntry(ex.id,{sets:s,reps:r},redraw)}};
       for(const x of [sets,reps]){x.addEventListener("input",()=>onCh(false));x.addEventListener("change",()=>onCh(true))}
       if(!canWrite){sets.disabled=true;reps.disabled=true}
-      const toPer=el("button",{class:"perbtn",title:"Разное число повторов в подходах","aria-label":"Повторы по подходам: "+ex.name,text:"≠",onclick:()=>{
+      const toPer=el("button",{class:"perbtn",title:wt?"Разное число повторов или вес по подходам":"Разное число повторов в подходах","aria-label":(wt?"Повторы и вес по подходам: ":"Повторы по подходам: ")+ex.name,text:"≠",onclick:()=>{delete kgDraft[key];
         const n=Math.max(1,Number(sets.value)||0),r=reps.value;
         perDraft[key]=sets.value!==""&&r!==""?Array(n).fill(r):Array(Math.max(1,Number(sets.value)||Number(last?.sets)||3)).fill("");
         perOpen.add(key);renderToday();
@@ -332,28 +338,33 @@ function renderToday(){
       perOpen.add(key); /* строка остаётся в режиме по подходам, даже если значения выровнялись при вводе */
       if(!perDraft[key])perDraft[key]=enPer?enPer.map(String):en?Array(Math.max(1,Number(en.sets)||0)).fill(String(en.reps)):Array(Math.max(1,Number(last?.sets)||3)).fill("");
       const draft=perDraft[key];
+      if(!kgDraft[key])kgDraft[key]=(kgOf(en)||[]).map(x=>x>0?String(x):"");
+      const kgd=kgDraft[key];while(kgd.length<draft.length)kgd.push("");kgd.length=draft.length;
+      const lastKg=kgOf(last)||[];
       const lastPer=last?(perOf(last)||Array(Number(last.sets)||0).fill(last.reps)):[];
       const tot=el("span",{class:"tot"});
       const showTot=v=>{tot.replaceChildren(...(v?[el("b",{text:String(v.sets)})," подх · всего ",el("b",{text:String(vol(v))})]:["не записано"]))};
       showTot(en||null);
-      const commit=redraw=>{const v=packPer(draft);showTot(v);putEntry(ex.id,v,redraw)};
+      const commit=redraw=>{const v=packPer(draft,wt?kgd:null);showTot(v);putEntry(ex.id,v,redraw)};
       perBox=el("div",{class:"perset","data-key":key});
       draft.forEach((v,j)=>{
         const inp=el("input",{type:"number",min:"0",inputmode:"numeric","aria-label":"Подход "+(j+1)+": "+ex.name,placeholder:lastPer[j]!=null?String(lastPer[j]):"—",value:v});
         inp.disabled=!canWrite;
         inp.addEventListener("input",()=>{draft[j]=inp.value;commit(false)});
         inp.addEventListener("change",()=>{draft[j]=inp.value;commit(true)});
-        perBox.append(el("label",{class:"fld"},el("span",{class:"cap",text:"П"+(j+1)}),numBox(inp)));
+        const kgi=wt?el("input",{type:"number",min:"0",step:"0.5",inputmode:"decimal","aria-label":"Доп. вес подхода "+(j+1)+", кг: "+ex.name,placeholder:lastKg[j]>0?String(lastKg[j]):"кг",value:kgd[j],style:"width:var(--cell)"}):null;
+        if(kgi){kgi.disabled=!canWrite;kgi.addEventListener("input",()=>{kgd[j]=kgi.value;commit(false)});kgi.addEventListener("change",()=>{kgd[j]=kgi.value;commit(true)})}
+        perBox.append(el("label",{class:"fld"},el("span",{class:"cap",text:"П"+(j+1)}),numBox(inp),kgi));
       });
       if(canWrite){
         perBox.append(el("button",{class:"btn",title:"Добавить подход","aria-label":"Добавить подход: "+ex.name,text:"+",onclick:()=>{
-          const prev=[...draft].reverse().find(x=>x!=="")??"";draft.push(prev);commit(true);
+          const prev=[...draft].reverse().find(x=>x!=="")??"";draft.push(prev);kgd.push(kgd[kgd.length-1]??"");commit(true);
           const ins=document.querySelectorAll('.perset[data-key="'+CSS.escape(key)+'"] input');ins[ins.length-1]?.focus()}}));
-        if(draft.length>1)perBox.append(el("button",{class:"btn",title:"Убрать последний подход","aria-label":"Убрать последний подход: "+ex.name,text:"−",onclick:()=>{draft.pop();commit(true)}}));
-        const v=packPer(draft);
-        if(!v||!v.perSet)perBox.append(el("button",{class:"btn",title:"Вернуть ввод «подходы × повторы»",text:"одинаково",onclick:()=>{perOpen.delete(key);delete perDraft[key];renderToday()}}));
+        if(draft.length>1)perBox.append(el("button",{class:"btn",title:"Убрать последний подход","aria-label":"Убрать последний подход: "+ex.name,text:"−",onclick:()=>{draft.pop();kgd.pop();commit(true)}}));
+        const v=packPer(draft,wt?kgd:null);
+        if(!v||!v.perSet)perBox.append(el("button",{class:"btn",title:"Вернуть ввод «подходы × повторы»",text:"одинаково",onclick:()=>{perOpen.delete(key);delete perDraft[key];delete kgDraft[key];renderToday()}}));
       }
-      const clr=el("button",{class:"clr",title:"Очистить запись","aria-label":"Очистить запись","onclick":()=>{perOpen.delete(key);delete perDraft[key];putEntry(ex.id,null)},text:"×"});
+      const clr=el("button",{class:"clr",title:"Очистить запись","aria-label":"Очистить запись","onclick":()=>{perOpen.delete(key);delete perDraft[key];delete kgDraft[key];putEntry(ex.id,null)},text:"×"});
       entryBox=el("div",{class:"entry"},tot,canWrite?clr:null);
     }
     const phs=photosOf(ex);let thumb=null;
@@ -444,7 +455,7 @@ function numBox(input){
     if(Math.abs(acc)>=40||e.deltaMode){step(acc<0?1:-1);acc=0;input.dataset.dirty="1"}},{passive:false});
   input.addEventListener("blur",()=>{if(input.dataset.dirty){delete input.dataset.dirty;input.dispatchEvent(new Event("change",{bubbles:true}))}});
   return box}
-const perOpen=new Set(), perDraft={}; /* ввод по подходам: открытые строки и черновики полей (дата|упражнение) */
+const perOpen=new Set(), perDraft={}, kgDraft={}; /* ввод по подходам: открытые строки и черновики полей (дата|упражнение) */
 
 /* writes to log/<ДД-ММ-ГГГГ>: one queued write at a time */
 const pending={};let writing=Promise.resolve();
