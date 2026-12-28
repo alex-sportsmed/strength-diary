@@ -575,6 +575,7 @@ function renderCatalog(){
       if(canWrite){
         acts.append(el("button",{class:"btn",text:"↑",title:"Выше","aria-label":"Выше",onclick:()=>move(ex,-1)}),el("button",{class:"btn",text:"↓",title:"Ниже","aria-label":"Ниже",onclick:()=>move(ex,1)}));
         acts.append(el("button",{class:"chip","aria-pressed":String(ex.mode==="check"),title:"На «Тренировке» вместо подходов и повторов — одна кнопка «Выполнено»",onclick:()=>{updEx(ex.id,{mode:ex.mode==="check"?"sets":"check"});renderCatalog()}},"Только «Выполнено»"));
+        if(ex.mode!=="check")acts.append(el("button",{class:"chip","aria-pressed":String(ex.weighted===true),title:"На «Тренировке» в записи по подходам (≠) у каждого подхода поле «кг» — свой доп. вес",onclick:()=>{updEx(ex.id,{weighted:ex.weighted===true?false:true});renderCatalog()}},"Вес по подходам"));
         acts.append(el("button",{class:"btn danger",text:"Удалить",onclick:e=>confirmDel(e.currentTarget,ex)}));
       }
       /* фото: до 3, порядок = фазы движения; первое — значок на вкладке «Тренировка» */
